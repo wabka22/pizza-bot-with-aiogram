@@ -1,50 +1,42 @@
+import asyncio
 import json
-from bot.domain.messenger import Messenger
-from bot.domain.order_state import OrderState
-from bot.domain.storage import Storage
-from bot.handlers.handler import Handler, HandlerStatus
+from aiogram import Bot, Router, F
+from aiogram.fsm.context import FSMContext
+from aiogram.types import Message, SuccessfulPayment
+from bot.domain.fsm import Order
+
+router = Router()
 
 
-class SuccessfulPaymentHandler(Handler):
-    def can_handle(
-        self,
-        update: dict,
-        state: OrderState,
-        order_json: dict,
-        storage: Storage,
-        messenger: Messenger,
-    ) -> bool:
-        if "message" not in update:
-            return False
-        return "successful_payment" in update["message"]
+@router.message(F.successful_payment)
+async def successful_payment_handler(
+    message: Message,
+    bot: Bot,
+    state: FSMContext,
+) -> None:
+    successful_payment: SuccessfulPayment = message.successful_payment
 
-    async def handle(
-        self,
-        update: dict,
-        state: OrderState,
-        order_json: dict,
-        storage: Storage,
-        messenger: Messenger,
-    ) -> HandlerStatus:
-        telegram_id = update["message"]["from"]["id"]
-        chat_id = update["message"]["chat"]["id"]
+    payload = json.loads(successful_payment.invoice_payload)
+    pizza_name = payload.get("p", "Unknown")
+    pizza_size_mapping = {
+        "Маленькая (25cm)": "Маленькая",
+        "Средняя (30cm)": "Средняя",
+        "Большая (35cm)": "Большая",
+        "Огромная (40cm)": "Огромная",
+    }
+    pizza_size = pizza_size_mapping.get(payload.get("s", "Unknown"), "Неизвестно")
+    drink_mapping = {
+        "none": "Без напитка",
+        "coca": "Coca-Cola",
+        "pepsi": "Pepsi",
+        "apple": "Яблочный сок",
+        "orange": "Апельсиновый сок",
+        "water": "Вода",
+        "tea": "Холодный чай",
+    }
+    drink = drink_mapping.get(payload.get("d", "none"), "Неизвестно")
 
-        await storage.update_user_state(telegram_id, OrderState.ORDER_FINISHED)
-
-        user = storage.get_user(telegram_id)
-
-        order_data = {}
-        if user and user.get("order_json"):
-            try:
-                order_data = json.loads(user["order_json"])
-            except json.JSONDecodeError:
-                order_data = {}
-
-        pizza_name = order_data.get("pizza_name", "Unknown")
-        pizza_size = order_data.get("pizza_size", "Unknown")
-        drink = order_data.get("drink", "Unknown")
-
-        order_confirmation = f"""✅ **Ваш заказ принят!**
+    order_confirmation = f"""✅ **Ваш заказ принят!**
 🍕 **Состав заказа:**
 • Пицца: {pizza_name}
 • Размер: {pizza_size}
@@ -55,10 +47,11 @@ class SuccessfulPaymentHandler(Handler):
 
 Чтобы оформить новый заказ, отправьте команду **/start**."""
 
-        await messenger.sendMessage(
-            chat_id=chat_id,
+    await asyncio.gather(
+        state.set_state(Order.order_finished),
+        bot.send_message(
+            chat_id=message.chat.id,
             text=order_confirmation,
             parse_mode="Markdown",
-        )
-
-        return HandlerStatus.STOP
+        ),
+    )

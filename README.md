@@ -1,6 +1,6 @@
 ```bash
 # Скачивание репозитория
-git clone https://github.com/wabka22/Chatbot-Development-Course
+git clone https://github.com/wabka22/pizza-bot-with-aiogram
 ```
 ```bash
 # Копирование примера файла окружения и его редактирование

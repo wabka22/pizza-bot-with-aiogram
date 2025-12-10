@@ -1,43 +1,34 @@
-from bot.bot_core.dispatcher import Dispatcher
-from bot.handlers.ensure_user_exists import EnsureUserExists
-from tests.mocks import Mock
 import pytest
+from unittest.mock import AsyncMock
+from aiogram import Bot
+from aiogram.types import Message, User, Chat
+from bot.middlewares.persist_update_and_ensure_user_exists import (
+    PersistUpdateAndEnsureUserExistsMiddleware,
+)
+from bot.domain.storage import Storage
 
 
 @pytest.mark.asyncio
-async def test_ensure_user_exists_handler():
-    test_update = {
-        "update_id": 123456789,
-        "message": {
-            "message_id": 1,
-            "from": {"id": 12345, "is_bot": False, "first_name": "Test"},
-            "chat": {"id": 12345},
-            "date": 1640995200,
-            "text": "Test message",
-        },
-    }
-
-    ensure_user_exists_called = False
-
-    async def ensure_user_exists(telegram_id: int) -> None:
-        assert telegram_id == 12345
-        nonlocal ensure_user_exists_called
-        ensure_user_exists_called = True
-
-    async def get_user(telegram_id: int) -> dict | None:
-        assert telegram_id == 12345
-        return None
-
-    mock_storage = Mock(
-        {
-            "ensure_user_exists": ensure_user_exists,
-            "get_user": get_user,
-        }
+async def test_ensure_user_exists_middleware():
+    message = Message(
+        message_id=1,
+        date=1640995200,
+        chat=Chat(id=12345, type="private"),
+        text="Test message",
+        from_user=User(id=12345, is_bot=False, first_name="Test"),
+        bot=AsyncMock(spec=Bot),
     )
-    mock_messenger = Mock({})
 
-    dispatcher = Dispatcher(mock_storage, mock_messenger)
-    dispatcher.add_handlers(EnsureUserExists())
-    await dispatcher.dispatch(test_update)
+    mock_storage = AsyncMock(spec=Storage)
+    mock_storage.ensure_user_exists = AsyncMock()
+    mock_storage.persist_update = AsyncMock()
 
-    assert ensure_user_exists_called
+    middleware = PersistUpdateAndEnsureUserExistsMiddleware(mock_storage)
+    handler = AsyncMock()
+
+    data = {"bot": AsyncMock(), "event_from_user": message.from_user}
+
+    await middleware(handler, message, data)
+
+    mock_storage.ensure_user_exists.assert_called_once_with(12345)
+    mock_storage.persist_update.assert_called_once()
